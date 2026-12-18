@@ -4,7 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ trip.start.label }} to {{ trip.finish.label }}</title>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <!-- Leaflet pinned to 1.9.4 with SRI integrity hashes. -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H"
+        crossorigin="anonymous"
+        onerror="leafletFailed()">
   <style>
     html, body { height: 100%; margin: 0; font-family: system-ui, sans-serif; }
     #layout { display: flex; height: 100%; }
@@ -16,6 +20,9 @@
     .totals strong { font-size: 22px; }
     .stop { padding: 10px 0; border-top: 1px solid #eee; font-size: 14px; }
     .stop b { display: block; }
+    #leaflet-offline { display: none; padding: 16px; background: #fdecea; color: #7a1f1f;
+                       border: 1px solid #e57373; border-radius: 8px; font-size: 14px; line-height: 1.5; }
+    #leaflet-offline code { background: #fff; padding: 2px 6px; border-radius: 4px; white-space: nowrap; }
     @media (max-width: 720px) {
       #layout { flex-direction: column-reverse; }
       #panel { width: auto; height: 40%; border-right: 0; border-top: 1px solid #ddd; }
@@ -28,9 +35,11 @@
       <h1>{{ trip.start.label }} to {{ trip.finish.label }}</h1>
       <div class="muted">{{ trip.distance_miles }} miles, about {{ trip.duration_hours }} hours</div>
       <div class="totals">
-        <div class="muted">Total fuel cost</div>
+        <div class="muted">Total fuel cost (stops in plan)</div>
         <strong>${{ trip.total_fuel_cost }}</strong>
         <div class="muted">{{ trip.total_gallons_purchased }} gal purchased of {{ trip.trip_gallons }} gal needed</div>
+        <div class="muted">Trip cost estimate: ${{ trip.trip_cost_estimate }}
+          ({{ trip.distance_miles }} mi / 10 mpg x price paid per gallon)</div>
       </div>
       {% for stop in trip.fuel_stops %}
         <div class="stop">
@@ -44,8 +53,30 @@
     </aside>
     <div id="map"></div>
   </div>
+  <div id="leaflet-offline">
+    Leaflet did not load (you appear to be offline), so the map cannot be drawn.
+    The route and fuel stops are still available as GeoJSON in the JSON API response:
+    <code>{{ api_url }}</code>
+    -- look at the <code>map</code> field (a GeoJSON FeatureCollection) and paste it into
+    any GeoJSON viewer, for example geojson.io.
+  </div>
   {{ trip.map|json_script:"trip-map" }}
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH"
+          crossorigin="anonymous"
+          onerror="leafletFailed()"></script>
+  <script>
+    function leafletFailed() {
+      var banner = document.getElementById("leaflet-offline");
+      if (banner) banner.style.display = "block";
+    }
+    // Fallback check in case the stylesheet loads but the script silently does not.
+    (function () {
+      if (typeof L === "undefined") {
+        leafletFailed();
+      }
+    })();
+  </script>
   <script>
     const collection = JSON.parse(document.getElementById("trip-map").textContent);
     const map = L.map("map");

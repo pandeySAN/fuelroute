@@ -1,9 +1,11 @@
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import numpy as np
+import requests
 from django.core.management import call_command
-from django.test import TestCase
+from django.test import TestCase, override_settings
 
+from django.core.cache import cache
 from routing.exceptions import RoutingServiceError
 from routing.services.geo import METERS_PER_MILE, haversine_miles
 from routing.services.locations import resolve_location
@@ -24,6 +26,7 @@ def straight_route(start, finish, points=1500):
 
 
 DALLAS = (32.7767, -96.797)
+AUSTIN = (30.2672, -97.7431)
 ATLANTA = (33.749, -84.388)
 LOS_ANGELES = (34.0522, -118.2437)
 NEW_YORK = (40.7128, -74.006)
@@ -36,6 +39,7 @@ class TripApiTests(TestCase):
 
     def setUp(self):
         get_station_index.cache_clear()
+        cache.clear()
         self.addCleanup(get_station_index.cache_clear)
 
     def request_trip(self, route, **params):
@@ -119,6 +123,98 @@ class TripApiTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "leaflet")
         self.assertContains(response, "Dallas, TX")
+
+    def test_short_trip_charges_the_starting_tank_by_default(self):
+        response, fetch = self.request_trip(
+            straight_route(DALLAS, AUSTIN), start="Dallas, TX", finish="Austin, TX"
+        )
+
+        self.assertEqual(response.status_code, 200)
+        fetch.assert_called_once()
+        body = response.json()
+        self.assertEqual(len(body["fuel_stops"]), 0)
+        self.assertEqual(body["total_fuel_cost"], 0)
+        self.assertGreater(body["trip_cost_estimate"], 0)
+        self.assertTrue(
+            any("charged" in assumption.lower() for assumption in body["assumptions"]),
+            body["assumptions"],
+        )
+
+    def test_short_trip_has_zero_stops_and_zero_cost_without_charging(self):
+        with override_settings(CHARGE_INITIAL_TANK=False):
+            response, _ = self.request_trip(
+                straight_route(DALLAS, AUSTIN), start="Dallas, TX", finish="Austin, TX"
+            )
+
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(len(body["fuel_stops"]), 0)
+        self.assertEqual(body["total_fuel_cost"], 0)
+
+    def test_identical_start_and_finish_is_rejected(self):
+        response = self.client.get("/api/route/", {"start": "Dallas, TX", "finish": "Dallas, TX"})
+
+        self.assertEqual(response.status_code, 400)
+        body = response.json()
+        self.assertEqual(body["error"], "start and finish must be different locations.")
+
+    def test_missing_fields_return_json_error(self):
+        response = self.client.get("/api/route/", {"start": "Dallas, TX"})
+
+        self.assertEqual(response.status_code, 400)
+        body = response.json()
+        self.assertIn("error", body)
+        self.assertIn("finish", body["error"])
+
+    def test_non_us_location_returns_json_error(self):
+        response = self.client.get("/api/route/", {"start": "London, UK", "finish": "Atlanta, GA"})
+
+        self.assertEqual(response.status_code, 400)
+        body = response.json()
+        self.assertIn("error", body)
+
+    def osrm_response(self, route, status_code=200):
+        response = Mock()
+        response.status_code = status_code
+        response.json.return_value = {
+            "code": "Ok",
+            "routes": [
+                {
+                    "geometry": {"coordinates": route["coordinates"]},
+                    "distance": route["distance_meters"],
+                    "duration": route["duration_seconds"],
+                }
+            ],
+        }
+        return response
+
+    def test_osrm_is_called_once_per_uncached_trip(self):
+        route = straight_route(DALLAS, ATLANTA)
+        get_mock = Mock(return_value=self.osrm_response(route))
+        with patch("routing.services.osrm.requests.get", get_mock):
+            self.client.get("/api/route/", {"start": "Dallas, TX", "finish": "Atlanta, GA"})
+            self.client.get("/api/route/", {"start": "Dallas, TX", "finish": "Atlanta, GA"})
+
+        # First request hits OSRM once; the second is served from the cache.
+        self.assertEqual(get_mock.call_count, 1)
+
+    def test_osrm_retries_once_before_failing(self):
+        failing = self.osrm_response(straight_route(DALLAS, ATLANTA), status_code=503)
+        ok = self.osrm_response(straight_route(DALLAS, ATLANTA))
+        get_mock = Mock(side_effect=[failing, ok])
+        with patch("routing.services.osrm.requests.get", get_mock):
+            response = self.client.get("/api/route/", {"start": "Dallas, TX", "finish": "Atlanta, GA"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(get_mock.call_count, 2)
+
+    def test_osrm_failing_twice_is_a_bad_gateway(self):
+        get_mock = Mock(side_effect=requests.Timeout())
+        with patch("routing.services.osrm.requests.get", get_mock):
+            response = self.client.get("/api/route/", {"start": "Dallas, TX", "finish": "Atlanta, GA"})
+
+        self.assertEqual(response.status_code, 502)
+        self.assertEqual(get_mock.call_count, 2)
 
 
 class LocationTests(TestCase):

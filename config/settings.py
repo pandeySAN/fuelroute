@@ -1,11 +1,33 @@
 import os
 from pathlib import Path
 
+from django.core.exceptions import ImproperlyConfigured
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-only-secret-key-change-me")
-DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
-ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOSTS", "*").split(",")
+
+def env_bool(name, default):
+    return os.environ.get(name, str(default)).lower() in ("1", "true", "yes", "on")
+
+
+DEBUG = env_bool("DJANGO_DEBUG", False)
+
+if DEBUG:
+    SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-only-secret-key-change-me")
+else:
+    SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY")
+    if not SECRET_KEY:
+        raise ImproperlyConfigured(
+            "DJANGO_SECRET_KEY must be set in the environment when DEBUG is False."
+        )
+
+ALLOWED_HOSTS = [
+    host.strip()
+    for host in os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,testserver").split(",")
+    if host.strip()
+]
+# "testserver" is allowed so Django's test client works with DEBUG=False.
+# It grants no special access: it is just another host name.
 
 INSTALLED_APPS = [
     "django.contrib.contenttypes",
@@ -52,6 +74,7 @@ REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [],
     "DEFAULT_PERMISSION_CLASSES": [],
     "UNAUTHENTICATED_USER": None,
+    "EXCEPTION_HANDLER": "routing.services.errors.api_exception_handler",
 }
 
 LANGUAGE_CODE = "en-us"
@@ -71,3 +94,8 @@ VEHICLE_MPG = 10
 CORRIDOR_RADIUS_MILES = 10
 FUEL_PRICE_TOLERANCE = 0.05
 STOP_PENALTY_DOLLARS = 5.0
+
+# When True, the fuel in the starting tank is charged at the price of the
+# cheapest station near the start (or the first station on the route corridor).
+# When False, the starting tank is free and trips under range cost nothing.
+CHARGE_INITIAL_TANK = env_bool("CHARGE_INITIAL_TANK", True)

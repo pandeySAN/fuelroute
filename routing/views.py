@@ -45,4 +45,7 @@ class TripMapView(View):
         except TripError as error:
             return HttpResponse(str(error), status=error.status_code)
 
-        return render(request, "routing/map.html", {"trip": trip})
+        api_url = request.build_absolute_uri("/api/route/") + "?" + urlencode(
+            {"start": serializer.validated_data["start"], "finish": serializer.validated_data["finish"]}
+        )
+        return render(request, "routing/map.html", {"trip": trip, "api_url": api_url})

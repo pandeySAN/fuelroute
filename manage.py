@@ -7,6 +7,10 @@ import sys
 
 def main():
     """Run administrative tasks."""
+    # Local development convenience: with DEBUG=False (the default) settings
+    # requires DJANGO_SECRET_KEY. Management commands run locally can fall back
+    # to the dev key; production deployments must set DJANGO_SECRET_KEY itself.
+    os.environ.setdefault("DJANGO_SECRET_KEY", "dev-only-secret-key-change-me")
     os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
     try:
         from django.core.management import execute_from_command_line

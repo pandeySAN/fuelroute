@@ -21,12 +21,31 @@ def fetch_route(start, finish):
     url = f"{settings.OSRM_BASE_URL}/route/v1/driving/{coordinates}"
     params = {"overview": "full", "geometries": "geojson", "steps": "false"}
 
-    try:
-        response = requests.get(url, params=params, timeout=settings.OSRM_TIMEOUT_SECONDS)
-        response.raise_for_status()
-        payload = response.json()
-    except (requests.RequestException, ValueError) as error:
-        raise RoutingServiceError(f"Routing service unavailable: {error}") from error
+    last_error = None
+    for _attempt in range(2):  # try once, then retry once on timeout or 5xx
+        try:
+            response = requests.get(url, params=params, timeout=settings.OSRM_TIMEOUT_SECONDS)
+        except requests.RequestException as error:
+            last_error = error
+            continue  # timeout / connection problem: retry once
+
+        if response.status_code >= 500:
+            last_error = RoutingServiceError(
+                f"OSRM server error (HTTP {response.status_code}), retrying..."
+            )
+            continue  # 5xx: retry once
+
+        try:
+            response.raise_for_status()
+            payload = response.json()
+        except ValueError as error:
+            raise RoutingServiceError(f"Routing service returned invalid JSON: {error}") from error
+        except requests.HTTPError as error:
+            # 4xx responses are not retried.
+            raise RoutingServiceError(f"Routing service error: {error}") from error
+        break
+    else:
+        raise RoutingServiceError(f"Routing service unavailable: {last_error}") from last_error
 
     if payload.get("code") != "Ok" or not payload.get("routes"):
         message = payload.get("message") or payload.get("code") or "unknown error"
