@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ trip.start.label }} to {{ trip.finish.label }}</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <style>
+    html, body { height: 100%; margin: 0; font-family: system-ui, sans-serif; }
+    #layout { display: flex; height: 100%; }
+    #panel { width: 340px; padding: 20px; overflow-y: auto; box-sizing: border-box; border-right: 1px solid #ddd; }
+    #map { flex: 1; }
+    h1 { font-size: 18px; margin: 0 0 4px; }
+    .muted { color: #666; font-size: 13px; }
+    .totals { margin: 16px 0; padding: 12px; background: #f4f6f8; border-radius: 8px; }
+    .totals strong { font-size: 22px; }
+    .stop { padding: 10px 0; border-top: 1px solid #eee; font-size: 14px; }
+    .stop b { display: block; }
+    @media (max-width: 720px) {
+      #layout { flex-direction: column-reverse; }
+      #panel { width: auto; height: 40%; border-right: 0; border-top: 1px solid #ddd; }
+    }
+  </style>
+</head>
+<body>
+  <div id="layout">
+    <aside id="panel">
+      <h1>{{ trip.start.label }} to {{ trip.finish.label }}</h1>
+      <div class="muted">{{ trip.distance_miles }} miles, about {{ trip.duration_hours }} hours</div>
+      <div class="totals">
+        <div class="muted">Total fuel cost</div>
+        <strong>${{ trip.total_fuel_cost }}</strong>
+        <div class="muted">{{ trip.total_gallons_purchased }} gal purchased of {{ trip.trip_gallons }} gal needed</div>
+      </div>
+      {% for stop in trip.fuel_stops %}
+        <div class="stop">
+          <b>{{ stop.order }}. {{ stop.name }}</b>
+          {{ stop.city }}, {{ stop.state }}, mile {{ stop.mile_marker }}<br>
+          {{ stop.gallons }} gal at ${{ stop.price_per_gallon }} = ${{ stop.cost }}
+        </div>
+      {% empty %}
+        <div class="stop">No fuel stop needed for this trip.</div>
+      {% endfor %}
+    </aside>
+    <div id="map"></div>
+  </div>
+  {{ trip.map|json_script:"trip-map" }}
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const collection = JSON.parse(document.getElementById("trip-map").textContent);
+    const map = L.map("map");
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 18,
+      attribution: "&copy; OpenStreetMap contributors"
+    }).addTo(map);
+
+    const colors = { start: "#2e7d32", finish: "#c62828", fuel_stop: "#1565c0" };
+    const layer = L.geoJSON(collection, {
+      style: { color: "#1565c0", weight: 4 },
+      pointToLayer: (feature, latlng) => {
+        const kind = feature.properties.kind;
+        return L.circleMarker(latlng, {
+          radius: kind === "fuel_stop" ? 9 : 7,
+          color: "#fff",
+          weight: 2,
+          fillColor: colors[kind],
+          fillOpacity: 1
+        });
+      },
+      onEachFeature: (feature, marker) => {
+        const p = feature.properties;
+        if (p.kind === "fuel_stop") {
+          marker.bindPopup(`<b>${p.order}. ${p.name}</b><br>${p.gallons} gal at $${p.price_per_gallon}<br>$${p.cost}`);
+        } else if (p.label) {
+          marker.bindPopup(p.label);
+        }
+      }
+    }).addTo(map);
+    map.fitBounds(layer.getBounds(), { padding: [30, 30] });
+  </script>
+</body>
+</html>
