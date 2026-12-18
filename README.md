@@ -31,19 +31,32 @@ Example response for `GET /api/route/?start=Chicago, IL&finish=Miami, FL`:
 
 ```json
 {
-  "start": {"label": "Chicago, IL", "latitude": 41.885847, "longitude": -87.618123},
-  "finish": {"label": "Miami, FL", "latitude": 25.779, "longitude": -80.1982},
-  "distance_miles": 1368.9,
-  "duration_hours": 22.82,
-  "vehicle": {"range_miles": 500, "miles_per_gallon": 10},
+  "start": {
+    "label": "Chicago, IL",
+    "latitude": 41.885847,
+    "longitude": -87.618123
+  },
+  "finish": {
+    "label": "Miami, FL",
+    "latitude": 25.779,
+    "longitude": -80.1982
+  },
+  "distance_miles": 1345.0,
+  "duration_hours": 25.37,
+  "vehicle": {
+    "range_miles": 500,
+    "miles_per_gallon": 10
+  },
   "assumptions": [
     "The vehicle gets 10 mpg with a 500-mile range.",
-    "The starting tank is charged at $2.906/gal at Thorntons #155 (Louisville, KY), the station nearest the start. That fuel is not listed as a fuel stop.",
+    "The starting tank (50.00 gal) is charged at $3.569/gal at ROAD RANGER #187 (Chicago, IL), the station nearest the start. That fuel is not listed as a fuel stop.",
+    "trip_cost_estimate = starting tank cost + total_fuel_cost (fuel bought at the stops).",
     "Station locations are approximated by the centre of their city.",
     "Only stations within 10 miles of the route are considered."
   ],
-  "trip_gallons": 136.89,
-  "trip_cost_estimate": 412.45,
+  "trip_gallons": 134.5,
+  "starting_tank_cost": 178.45,
+  "trip_cost_estimate": 426.61,
   "fuel_stops": [
     {
       "order": 1,
@@ -54,51 +67,57 @@ Example response for `GET /api/route/?start=Chicago, IL&finish=Miami, FL`:
       "state": "KY",
       "latitude": 38.004515,
       "longitude": -85.688767,
-      "mile_marker": 330.2,
-      "miles_off_route": 7.2,
+      "mile_marker": 313.0,
+      "miles_off_route": 0.7,
       "price_per_gallon": 2.959,
-      "gallons": 33.02,
-      "cost": 97.72
+      "gallons": 6.71,
+      "cost": 19.85
     },
     {
       "order": 2,
-      "opis_id": 60791,
-      "name": "MARATHON #9",
-      "address": "I-475, EXIT 1",
-      "city": "Macon",
-      "state": "GA",
-      "latitude": 32.84386,
-      "longitude": -83.598686,
-      "mile_marker": 761.3,
-      "miles_off_route": 7.9,
-      "price_per_gallon": 3.039,
-      "gallons": 43.1,
-      "cost": 130.99
+      "opis_id": 1492,
+      "name": "MAPCO #3538",
+      "address": "I-24, EXIT 174",
+      "city": "Chattanooga",
+      "state": "TN",
+      "latitude": 35.0455,
+      "longitude": -85.3081,
+      "mile_marker": 567.1,
+      "miles_off_route": 5.8,
+      "price_per_gallon": 2.899,
+      "gallons": 50.0,
+      "cost": 144.95
     },
     {
       "order": 3,
-      "opis_id": 71988,
-      "name": "C AND W GLOBAL",
-      "address": "SR-429 & SR-438",
-      "city": "Winter Garden",
-      "state": "FL",
-      "latitude": 28.4867,
-      "longitude": -81.6051,
-      "mile_marker": 1132.9,
-      "miles_off_route": 9.0,
-      "price_per_gallon": 3.074,
-      "gallons": 10.77,
-      "cost": 33.09
+      "opis_id": 66516,
+      "name": "ADEL TRUCK PLAZA",
+      "address": "I-75, EXIT 39",
+      "city": "Adel",
+      "state": "GA",
+      "latitude": 31.125143,
+      "longitude": -83.421346,
+      "mile_marker": 888.0,
+      "miles_off_route": 0.7,
+      "price_per_gallon": 2.999,
+      "gallons": 27.8,
+      "cost": 83.37
     }
   ],
-  "total_gallons_purchased": 86.89,
-  "total_fuel_cost": 261.8,
-  "map": {"type": "FeatureCollection", "feature_count": 6},
+  "total_gallons_purchased": 84.51,
+  "total_fuel_cost": 248.16,
+  "map": {
+    "type": "FeatureCollection",
+    "feature_count": 6
+  },
   "map_url": "http://localhost:8000/api/route/map/?start=Chicago%2C+IL&finish=Miami%2C+FL"
 }
 ```
 
-- `total_fuel_cost` is what is purchased at the fuel stops in the plan ($261.80 above).
+The `map` field is shortened here; the real response contains the full GeoJSON route.
+
+
+- `total_fuel_cost` is what is purchased at the fuel stops in the plan ($248.16 above).
 - `trip_cost_estimate` = `starting_tank_cost` + `total_fuel_cost`. The starting tank (`trip_gallons` minus the gallons bought at stops) is priced at the station nearest the start; a trip under range therefore costs just its starting-tank fuel. With `CHARGE_INITIAL_TANK=false` the estimate equals `total_fuel_cost`.
 - `map` is a GeoJSON FeatureCollection holding the route line, start, finish and every fuel stop, so it can be pasted into any GeoJSON viewer.
 
