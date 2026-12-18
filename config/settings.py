@@ -96,6 +96,6 @@ FUEL_PRICE_TOLERANCE = 0.05
 STOP_PENALTY_DOLLARS = 5.0
 
 # When True, the fuel in the starting tank is charged at the price of the
-# cheapest station near the start (or the first station on the route corridor).
+# station nearest the start (the first station on the route corridor).
 # When False, the starting tank is free and trips under range cost nothing.
 CHARGE_INITIAL_TANK = env_bool("CHARGE_INITIAL_TANK", True)

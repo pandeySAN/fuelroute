@@ -140,6 +140,18 @@ class TripApiTests(TestCase):
             body["assumptions"],
         )
 
+    def test_trip_cost_estimate_is_starting_tank_plus_stop_purchases(self):
+        response, _ = self.request_trip(
+            straight_route(DALLAS, ATLANTA), start="Dallas, TX", finish="Atlanta, GA"
+        )
+
+        body = response.json()
+        self.assertEqual(response.status_code, 200)
+        self.assertGreater(body["starting_tank_cost"], 0)
+        self.assertAlmostEqual(
+            body["trip_cost_estimate"], body["starting_tank_cost"] + body["total_fuel_cost"], places=1
+        )
+
     def test_short_trip_has_zero_stops_and_zero_cost_without_charging(self):
         with override_settings(CHARGE_INITIAL_TANK=False):
             response, _ = self.request_trip(

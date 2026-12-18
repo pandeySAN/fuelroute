@@ -4,6 +4,8 @@ A Django API that takes a start and finish inside the USA and returns the drivin
 
 ## Setup
 
+Requires Python 3.12+ (Django 6.1).
+
 ```bash
 python -m venv .venv
 source .venv/bin/activate
@@ -36,7 +38,7 @@ Example response for `GET /api/route/?start=Chicago, IL&finish=Miami, FL`:
   "vehicle": {"range_miles": 500, "miles_per_gallon": 10},
   "assumptions": [
     "The vehicle gets 10 mpg with a 500-mile range.",
-    "The starting tank is charged at $2.906/gal at Thorntons #155 (Louisville, KY), the cheapest station within range of the start. That fuel is not listed as a fuel stop.",
+    "The starting tank is charged at $2.906/gal at Thorntons #155 (Louisville, KY), the station nearest the start. That fuel is not listed as a fuel stop.",
     "Station locations are approximated by the centre of their city.",
     "Only stations within 10 miles of the route are considered."
   ],
@@ -97,7 +99,7 @@ Example response for `GET /api/route/?start=Chicago, IL&finish=Miami, FL`:
 ```
 
 - `total_fuel_cost` is what is purchased at the fuel stops in the plan ($261.80 above).
-- `trip_cost_estimate` prices the whole trip (`trip_gallons` = distance / MPG) at the weighted average of the price actually paid per gallon at the stops ($136.89 gal × ~$3.01 = $412.45 above). When nothing is purchased (for example a trip under range) it falls back to the average corridor price, or — with `CHARGE_INITIAL_TANK` enabled — to the price at the cheapest station near the start.
+- `trip_cost_estimate` = `starting_tank_cost` + `total_fuel_cost`. The starting tank (`trip_gallons` minus the gallons bought at stops) is priced at the station nearest the start; a trip under range therefore costs just its starting-tank fuel. With `CHARGE_INITIAL_TANK=false` the estimate equals `total_fuel_cost`.
 - `map` is a GeoJSON FeatureCollection holding the route line, start, finish and every fuel stop, so it can be pasted into any GeoJSON viewer.
 
 **curl**
@@ -136,7 +138,7 @@ Defined in `config/settings.py`; most can be overridden with environment variabl
 | `DEBUG` | `DJANGO_DEBUG` | False | `1` enables debug mode (dev only). |
 | `SECRET_KEY` | `DJANGO_SECRET_KEY` | dev fallback when `DEBUG` | Required from the environment when `DEBUG` is False. |
 | `ALLOWED_HOSTS` | `DJANGO_ALLOWED_HOSTS` | `localhost,127.0.0.1` | Comma-separated list of allowed hosts. |
-| `CHARGE_INITIAL_TANK` | `CHARGE_INITIAL_TANK` | true | Charge for the fuel in the starting tank at the cheapest station near the start. |
+| `CHARGE_INITIAL_TANK` | `CHARGE_INITIAL_TANK` | true | Charge for the fuel in the starting tank at the station nearest the start. |
 | `VEHICLE_RANGE_MILES` | | 500 | Maximum distance on a full tank |
 | `VEHICLE_MPG` | | 10 | Fuel economy |
 | `CORRIDOR_RADIUS_MILES` | | 10 | How far from the route a station may be |
@@ -148,7 +150,7 @@ See `.env.example` for an annotated template.
 
 ## Assumptions and limits
 
-- With `CHARGE_INITIAL_TANK=true` (the default), the fuel in the starting tank is charged at the price of the cheapest station within range of the start (or the first station on the route corridor). Set `CHARGE_INITIAL_TANK=false` to restore the original behaviour: the starting tank is free and trips under range cost nothing.
+- With `CHARGE_INITIAL_TANK=true` (the default), the fuel in the starting tank is charged at the price of the station nearest the start (the first station on the route corridor). Set `CHARGE_INITIAL_TANK=false` to restore the original behaviour: the starting tank is free and trips under range cost nothing.
 - The price file has no coordinates. Each station is placed at the centre of its city, which can be several miles from the actual exit, hence the 10 mile corridor. Use the optional `python manage.py geocode_stations` command (Nominatim, opt-in, never called during API requests) to replace city-centre coordinates with geocoded ones. `load_data` keeps using city centres when coordinates are absent.
 - Where a station appears more than once in the price file, the cheapest row is used.
 - The public OSRM server is meant for light use. Point `OSRM_BASE_URL` at a self-hosted instance for production traffic.

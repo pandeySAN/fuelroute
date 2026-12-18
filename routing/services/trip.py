@@ -10,15 +10,13 @@ from routing.services.stations import find_corridor_stations, get_station_index
 OUTPUT_SPACING_MILES = 0.5
 
 
-def starting_station(corridor, range_miles):
-    """Cheapest station within range of the start, else the first station on
-    the corridor; None when there is no station at all."""
-    near_start = [station for station in corridor if station.mile <= range_miles]
-    if near_start:
-        return min(near_start, key=lambda station: (station.price, station.mile))
-    if corridor:
-        return min(corridor, key=lambda station: station.mile)
-    return None
+def starting_station(corridor):
+    """Station nearest the start of the route (the corridor is sorted by mile
+    marker), where the starting tank is assumed to be filled; None if the
+    corridor has no stations."""
+    if not corridor:
+        return None
+    return min(corridor, key=lambda station: (station.mile, station.miles_off_route))
 
 
 def location_payload(location):
@@ -124,57 +122,46 @@ def plan_trip(start_text, finish_text):
     corridor_prices = [station.price for station in corridor]
     average_corridor_price = sum(corridor_prices) / len(corridor_prices) if corridor_prices else None
 
-    if gallons_bought > 0:
-        # Price paid per gallon, weighted by the gallons actually bought.
-        price_per_gallon = cost_bought / gallons_bought
-        price_basis = f"weighted average of {len(purchases)} planned stop(s)"
-    elif charge_initial:
-        station = starting_station(corridor, settings.VEHICLE_RANGE_MILES)
-        if station is not None:
-            price_per_gallon = station.price
-            record = station.record
-            price_basis = (
-                f"starting tank charged at {record['name']} ({record['city']}, {record['state']})"
-            )
-        elif average_corridor_price is not None:
-            price_per_gallon = average_corridor_price
-            price_basis = "average corridor price (no station near the start)"
-        else:
-            price_per_gallon = 0.0
-            price_basis = None
-    elif average_corridor_price is not None:
-        price_per_gallon = average_corridor_price
-        price_basis = "average corridor price (nothing was purchased)"
-    else:
-        price_per_gallon = 0.0
-        price_basis = None
-
     trip_gallons = total_miles / settings.VEHICLE_MPG
-    trip_cost_estimate = round(trip_gallons * price_per_gallon, 2) if price_basis else 0.0
+    initial_gallons = max(0.0, trip_gallons - gallons_bought)  # burned from the starting tank
+    start_station = starting_station(corridor) if charge_initial else None
+
+    if not charge_initial:
+        initial_price = 0.0
+    elif start_station is not None:
+        initial_price = start_station.price
+    elif average_corridor_price is not None:
+        initial_price = average_corridor_price
+    else:
+        initial_price = 0.0
+    initial_tank_cost = initial_gallons * initial_price if charge_initial else 0.0
+    trip_cost_estimate = round(initial_tank_cost + cost_bought, 2)
 
     assumptions = [
         f"The vehicle gets {settings.VEHICLE_MPG} mpg with a {settings.VEHICLE_RANGE_MILES}-mile range.",
     ]
     if charge_initial:
-        station = starting_station(corridor, settings.VEHICLE_RANGE_MILES)
-        if station is not None:
-            record = station.record
+        if start_station is not None:
+            record = start_station.record
             assumptions.append(
-                f"The starting tank is charged at ${station.price:.3f}/gal at "
-                f"{record['name']} ({record['city']}, {record['state']}), the cheapest station "
-                "within range of the start. That fuel is not listed as a fuel stop."
+                f"The starting tank ({initial_gallons:.2f} gal) is charged at ${start_station.price:.3f}/gal "
+                f"at {record['name']} ({record['city']}, {record['state']}), the station nearest the "
+                "start. That fuel is not listed as a fuel stop."
             )
         elif average_corridor_price is not None:
             assumptions.append(
-                "No station was found near the start or on the route corridor, so the trip-cost "
-                f"estimate uses the average corridor price of ${average_corridor_price:.3f}/gal."
+                "No station was found on the route corridor, so the starting tank is charged at the "
+                f"average corridor price of ${average_corridor_price:.3f}/gal."
             )
         else:
-            assumptions.append("No fuel price data is available, so the trip-cost estimate is $0.00.")
+            assumptions.append("No fuel price data is available, so the starting tank is not costed.")
     else:
         assumptions.append(
             "The starting tank is not charged to the trip (CHARGE_INITIAL_TANK=False)."
         )
+    assumptions.append(
+        "trip_cost_estimate = starting tank cost + total_fuel_cost (fuel bought at the stops)."
+    )
     assumptions.extend(
         [
             "Station locations are approximated by the centre of their city.",
@@ -193,6 +180,7 @@ def plan_trip(start_text, finish_text):
         },
         "assumptions": assumptions,
         "trip_gallons": round(trip_gallons, 2),
+        "starting_tank_cost": round(initial_tank_cost, 2),
         "trip_cost_estimate": trip_cost_estimate,
         "fuel_stops": stops,
         "total_gallons_purchased": round(sum(stop["gallons"] for stop in stops), 2),
